@@ -1,0 +1,22 @@
+name = "peppermill"
+version = "0.1.0"
+license = "license"
+author = "Jacob Williams"
+maintainer = "jacobwilliams@users.noreply.github.com"
+copyright = "Copyright 2026, Jacob Williams"
+
+[library]
+source-dir = "src"
+
+[build]
+auto-executables = true
+auto-tests = true
+auto-examples = true
+
+[fortran]
+implicit-typing = false
+implicit-external = false
+source-form = "default"
+
+[dependencies]
+pepper = { git="https://github.com/jacobwilliams/pepper.git" }
