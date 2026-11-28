@@ -571,7 +571,6 @@ contains
                 cols(2) = short_kind(kk)
                 item = QTreeWidgetItem(s%files, cols)
                 call item%setData(0, k)
-                call item%setData(0, '')
                 call item%setToolTip(0, kk%path)
                 if (s%current == k .and. .not. s%filtered) select_item = item
                 bodies = unique_bodies(kk)
@@ -581,7 +580,8 @@ contains
                     cols(2) = itoa(n)//pick(n /= 1, ' segments', ' segment')
                     child = QTreeWidgetItem(item, cols)
                     call child%setData(0, k)
-                    call child%setData(0, itoa(bodies(j)))
+                    ! (column 1: one role per column, so the kernel index in column 0 is kept)
+                    call child%setData(1, itoa(bodies(j)))
                     if (s%current == k .and. s%filtered .and. s%filter_body == bodies(j)) select_item = child
                 end do
                 if (size(bodies) <= 12) call item%setExpanded(.true.)
@@ -1678,7 +1678,7 @@ contains
         select type (s => data)
         type is (app_t)
             if (s%updating .or. item%isNull()) return
-            tag = item%stringData(0)
+            tag = item%stringData(1)          ! the object's code ('' on a kernel's row)
             if (len(tag) == 0) then
                 call select_kernel(s, item%data(0), .false., 0)
             else
