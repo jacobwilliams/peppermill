@@ -59,7 +59,7 @@ Everything comes from [conda-forge](https://conda-forge.org/) through [pixi](htt
 pixi install              # set up the environment
 pixi run kernels          # download sample kernels from NAIF into data/ (not committed)
 pixi run build            # build (debug profile)
-pixi run start            # run the GUI
+pixi run start            # run the GUI (optimized build)
 pixi run start data/de440s.bsp data/naif0012.tls   # run it with kernels
 ```
 
@@ -68,7 +68,8 @@ Other tasks:
 | Task | |
 |---|---|
 | `pixi run test` | unit tests (headless). They write an SPK with PEPPER and read it back, and also check the kernels in `data/` when present. |
-| `pixi run release` | optimized build |
+| `pixi run release` | optimized build, without running it |
+| `pixi run start-debug [kernels]` | run the GUI from the debug build (bounds checks, backtraces) |
 | `pixi run screenshot [options] [kernels]` | render the window to `media/screenshot.png` without a display |
 | `pixi run fmt` | format the sources (fprettify) |
 | `pixi run docs` | API documentation with FORD, in `doc/` |

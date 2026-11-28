@@ -40,7 +40,8 @@ cxx-compiler = ">=2.0.0,<3"
 [tasks]
 build = { cmd = "python tools/fpm_qt.py build --profile debug", description = "Build peppermill (debug profile)" }
 release = { cmd = "python tools/fpm_qt.py build --profile release", description = "Build peppermill (optimized)" }
-start = { cmd = "python tools/fpm_qt.py run peppermill --profile debug --", description = "Run the GUI (pass kernel files after the task name)" }
+start = { cmd = "python tools/fpm_qt.py run peppermill --profile release --", description = "Run the GUI, optimized build (pass kernel files after the task name)" }
+start-debug = { cmd = "python tools/fpm_qt.py run peppermill --profile debug --", description = "Run the GUI, debug build: bounds checks, backtraces (pass kernel files after the task name)" }
 test = { cmd = "python tools/fpm_qt.py test --profile debug", env = { QT_QPA_PLATFORM = "offscreen" }, description = "Run the tests (headless)" }
 screenshot = { cmd = "python tools/fpm_qt.py run peppermill --profile debug -- --screenshot media/screenshot.png", env = { QT_QPA_PLATFORM = "offscreen" }, description = "Render the window to media/screenshot.png (pass kernels after the task name)" }
 kernels = { cmd = "python tools/get_kernels.py", description = "Download public NAIF kernels into data/ (not committed) for trying the app" }
