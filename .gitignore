@@ -1,0 +1,7 @@
+build/
+doc/
+.pixi/
+*.mod
+*.o
+# SPICE kernels downloaded by `pixi run kernels` (tools/get_kernels.py)
+data/

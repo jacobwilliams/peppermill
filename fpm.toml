@@ -1,6 +1,6 @@
 name = "peppermill"
 version = "0.1.0"
-license = "license"
+license = "MIT"
 author = "Jacob Williams"
 maintainer = "jacobwilliams@users.noreply.github.com"
 copyright = "Copyright 2026, Jacob Williams"
@@ -20,3 +20,16 @@ source-form = "default"
 
 [dependencies]
 pepper = { git="https://github.com/jacobwilliams/pepper.git" }
+qt-fortran = { git="https://github.com/jacobwilliams/qt-fortran.git" }
+
+# fpm compiles dependencies with the root package's flags. PEPPER needs
+# -frecursive (locals on the stack: thread safety) and -ffp-contract=off
+# (no fused multiply-adds: SPICELIB's arithmetic); Intel's counterparts are
+# -recursive -fp-model precise. See PEPPER's README.
+[features]
+platform.gfortran.flags = "-frecursive -ffp-contract=off"
+platform.ifx.flags = "-recursive -fp-model precise"
+platform.windows.ifx.flags = "/recursive /fp:precise"
+
+[profiles]
+default = ["platform"]

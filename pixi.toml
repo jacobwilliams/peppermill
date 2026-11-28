@@ -9,3 +9,40 @@ version = "0.0.1"
 gfortran = "16.*"
 fpm = ">=0.13.0,<0.14"
 python = "3.13.*"
+# Qt 6 for qt-fortran (its C++ shim is compiled by fpm; the C++ compiler
+# is per platform below: on Linux, g++ of gfortran's version, as
+# cxx-compiler would want another)
+qt6-main = ">=6.8,<7"
+# dev tools
+fprettify = "*"
+ford = ">=7.0"
+graphviz = "*"
+
+[target.unix.dependencies]
+pkg-config = ">=0.29.2,<0.30"
+
+[target.osx.dependencies]
+cxx-compiler = ">=2.0.0,<3"
+
+# GL headers included by Qt's OpenGL headers (macOS and Windows have them in the SDK)
+[target.linux.dependencies]
+libgl-devel = "*"
+gxx = "16.*"
+
+# windows: conda-forge Qt is MSVC-built, so qt-fortran's shim is built with clang++ (MSVC target)
+[target.win.dependencies]
+clangxx = "*"
+cxx-compiler = ">=2.0.0,<3"
+
+# All fpm commands go through tools/fpm_qt.py, which fetches the dependencies
+# and then runs qt-fortran's helper (it supplies the C++ compiler, Qt's
+# include paths and the linker settings to fpm).
+[tasks]
+build = { cmd = "python tools/fpm_qt.py build --profile debug", description = "Build peppermill (debug profile)" }
+release = { cmd = "python tools/fpm_qt.py build --profile release", description = "Build peppermill (optimized)" }
+start = { cmd = "python tools/fpm_qt.py run peppermill --profile debug --", description = "Run the GUI (pass kernel files after the task name)" }
+test = { cmd = "python tools/fpm_qt.py test --profile debug", env = { QT_QPA_PLATFORM = "offscreen" }, description = "Run the tests (headless)" }
+screenshot = { cmd = "python tools/fpm_qt.py run peppermill --profile debug -- --screenshot media/screenshot.png", env = { QT_QPA_PLATFORM = "offscreen" }, description = "Render the window to media/screenshot.png (pass kernels after the task name)" }
+kernels = { cmd = "python tools/get_kernels.py", description = "Download public NAIF kernels into data/ (not committed) for trying the app" }
+fmt = { cmd = "fprettify --indent 4 --line-length 132 --whitespace 2 -r src app test", description = "Format the Fortran sources" }
+docs = { cmd = "dot -c && ford ford.md", description = "Build the API documentation in doc/" }
