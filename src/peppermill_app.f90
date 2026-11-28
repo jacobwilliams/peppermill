@@ -107,6 +107,14 @@ module peppermill_app
     type(QColor), parameter :: palette(8) = [QColor(52, 120, 198), QColor(230, 126, 34), QColor(46, 160, 90), &
                                              QColor(200, 60, 70), QColor(142, 94, 182), QColor(30, 160, 170), &
                                              QColor(190, 150, 30), QColor(120, 120, 120)]
+    !> Colors of the painted views (timeline, plots), from the application's
+    !> palette (see [[load_colors]]), so that they follow light and dark mode.
+    type(QColor), save :: c_bg = QColor(255, 255, 255)     !! background
+    type(QColor), save :: c_fg = QColor(0, 0, 0)           !! text
+    type(QColor), save :: c_dim = QColor(128, 128, 128)    !! secondary text, axes
+    type(QColor), save :: c_grid = QColor(230, 230, 230)   !! grid lines
+    type(QColor), save :: c_band = QColor(240, 242, 245)   !! header bands
+
     type(QColor), parameter :: series_colors(3) = [QColor(210, 60, 50), QColor(40, 150, 70), QColor(40, 100, 210)]
 
 contains
@@ -240,7 +248,8 @@ contains
         call s%plot%wheelEvent%connect(on_plot_wheel, s)
         call plot_layout%addWidget(s%plot, 1)
         hint = QLabel('Time plots: wheel to zoom, drag to pan, double-click to fit (states are sampled again).')
-        call hint%setStyleSheet('color: palette(mid); font-size: 11px;')
+        call load_colors()
+        call hint%setStyleSheet('color: '//c_dim%name()//'; font-size: 11px;')
         call plot_layout%addWidget(hint)
         call s%tabs%addTab(plot_page, 'Plot')
 
@@ -751,8 +760,10 @@ contains
         integer :: j, i, n, nb
         logical :: found
         character(len=:), allocatable :: centers, frames, types, label
+        character(len=:), allocatable :: head_style, stripe_style
 
         ctx => spice%context()
+        call table_styles(head_style, stripe_style)
         associate (kk => s%kernels(k))
             html = '<h2>'//html_escape(kk%name)//'</h2><table cellspacing="0" cellpadding="3">'
             call row('Path', html_escape(kk%path))
@@ -786,7 +797,7 @@ contains
                 bodies = unique_bodies(kk)
                 nb = size(bodies)
                 html = html//'<h3>'//itoa(nb)//pick(nb /= 1, ' objects', ' object')//'</h3>'// &
-                       '<table border="0" cellspacing="0" cellpadding="3"><tr style="background:#e8e8e8">'// &
+                       '<table border="0" cellspacing="0" cellpadding="3"><tr style="'//head_style//'">'// &
                        '<th align="left">'//object_heading(kk)//'</th>'
                 if (kk%kind == kind_spk .or. kk%kind == kind_dsk) &
                     html = html//'<th align="left">'//pick(kk%kind == kind_spk, 'Center', 'Surface')//'</th>'
@@ -808,7 +819,7 @@ contains
                         if (index(', '//types//',', ', '//label//',') == 0) types = join(types, label)
                     end do
                     call object_coverage(kk, bodies(j), ua, ub, i)
-                    html = html//'<tr'//pick(mod(j, 2) == 0, ' style="background:#f6f6f6"', '')//'><td>'// &
+                    html = html//'<tr'//pick(mod(j, 2) == 0, ' style="'//stripe_style//'"', '')//'><td>'// &
                            html_escape(object_label(ctx, kk, kk%segs(first_segment(kk, bodies(j)))))//'</td>'
                     if (kk%kind == kind_spk .or. kk%kind == kind_dsk) html = html//'<td>'//html_escape(centers)//'</td>'
                     html = html//'<td>'//html_escape(frames)//'</td><td>'//types//'</td><td align="right">'// &
@@ -867,6 +878,44 @@ contains
         end function object_heading
 
     end function summary_html
+
+    !> Styles of the summary table's header row and striped rows: the
+    !> palette's background tinted toward its text color, so that the text
+    !> stays readable in light and dark color schemes (the AlternateBase
+    !> role is not usable for this: on macOS in dark mode it is light gray).
+    subroutine table_styles(head_style, stripe_style)
+        character(len=:), allocatable, intent(out) :: head_style, stripe_style
+        type(QPalette) :: pal
+        type(QColor) :: base, text, c
+        pal = QApplication_palette()
+        base = pal%color(QPalette_Base)
+        text = pal%color(QPalette_Text)
+        call pal%delete()
+        c = blend(base, text, 0.18_wp)
+        head_style = 'background:'//c%name()
+        c = blend(base, text, 0.07_wp)
+        stripe_style = 'background:'//c%name()
+    end subroutine table_styles
+
+    !> Set the colors of the painted views from the application's palette.
+    subroutine load_colors()
+        type(QPalette) :: pal
+        pal = QApplication_palette()
+        c_bg = pal%color(QPalette_Base)
+        c_fg = pal%color(QPalette_Text)
+        call pal%delete()
+        c_dim = blend(c_bg, c_fg, 0.55_wp)
+        c_grid = blend(c_bg, c_fg, 0.12_wp)
+        c_band = blend(c_bg, c_fg, 0.07_wp)
+    end subroutine load_colors
+
+    !> The color a fraction `f` of the way from `a` to `b`.
+    function blend(a, b, f) result(c)
+        type(QColor), intent(in) :: a, b
+        real(wp), intent(in) :: f
+        type(QColor) :: c
+        c = QColor(nint(a%r + f * (b%r - a%r)), nint(a%g + f * (b%g - a%g)), nint(a%b + f * (b%b - a%b)))
+    end function blend
 
     !> Select segment `i` of kernel `k` everywhere (table, details, plot, timeline).
     subroutine select_segment(s, k, i)
@@ -946,10 +995,12 @@ contains
         call s%timeline%setMinimumHeight(tl_axis_h + max(1, s%nrows)*tl_row_h + 12)
     end subroutine build_rows
 
-    !> Show all open kernels' coverage.
-    subroutine fit_timeline(s)
-        type(app_t), intent(inout) :: s
-        real(wp) :: t0, t1, a, b, pad
+    !> The timeline's full extent: the coverage of all open kernels, with a
+    !> small margin. The view never shows more than this.
+    subroutine timeline_extent(s, a, b)
+        type(app_t), intent(in) :: s
+        real(wp), intent(out) :: a, b
+        real(wp) :: t0, t1, pad
         logical :: found, any_found
         integer :: k
         any_found = .false.
@@ -968,10 +1019,28 @@ contains
         end if
         if (b <= a) b = a + spd
         pad = 0.02_wp*(b - a)
-        s%tl_t0 = a - pad
-        s%tl_t1 = b + pad
+        a = a - pad
+        b = b + pad
+    end subroutine timeline_extent
+
+    !> Show all open kernels' coverage.
+    subroutine fit_timeline(s)
+        type(app_t), intent(inout) :: s
+        call timeline_extent(s, s%tl_t0, s%tl_t1)
         s%tl_fit = .false.
     end subroutine fit_timeline
+
+    !> Keep the view within the timeline's extent: no wider than it, and
+    !> shifted back inside it if panned or zoomed past an end.
+    subroutine clamp_timeline(s)
+        type(app_t), intent(inout) :: s
+        real(wp) :: a, b, span
+        call timeline_extent(s, a, b)
+        span = min(s%tl_t1 - s%tl_t0, b - a)
+        if (s%tl_t0 < a) s%tl_t0 = a
+        if (s%tl_t0 + span > b) s%tl_t0 = b - span
+        s%tl_t1 = s%tl_t0 + span
+    end subroutine clamp_timeline
 
     !> ET at pixel x of the timeline (width w).
     pure real(wp) function tl_time(s, x, w) result(t)
@@ -1000,15 +1069,16 @@ contains
         integer :: w, h, i, r, k
         character(len=:), allocatable :: text
         ctx => spice%context()
+        call load_colors()
         select type (s => data)
         type is (app_t)
             w = painter%deviceWidth()
             h = painter%deviceHeight()
             xr = real(w - 16, wp)
-            call painter%fillRect(0, 0, w, h, Qt_white)
+            call painter%fillRect(0, 0, w, h, c_bg)
             call painter%setFont(QFont(pointSize=10.0_c_double))
             if (s%nrows == 0) then
-                call painter%setPen(Qt_darkGray)
+                call painter%setPen(c_dim)
                 call painter%drawText(0, 0, w, h, Qt_AlignCenter, &
                                       'No segments with times. Open SPK, binary PCK, DSK or CK kernels '// &
                                       '(File > Open, or drop files here).')
@@ -1017,18 +1087,18 @@ contains
 
             ! time axis and grid
             call time_ticks(s%tl_t0, s%tl_t1, max(2, (w - tl_label_w)/100), ticks, labels)
-            call painter%setPen(QPen(QColor(225, 225, 225), 1.0_c_double))
+            call painter%setPen(QPen(c_grid, 1.0_c_double))
             do i = 1, size(ticks)
                 x = tl_x(s, ticks(i), w)
                 call painter%drawLine(x, real(tl_axis_h, wp), x, real(h, wp))
             end do
-            call painter%setPen(Qt_darkGray)
+            call painter%setPen(c_dim)
             do i = 1, size(ticks)
                 x = tl_x(s, ticks(i), w)
                 call painter%drawText(x - 50.0_wp, 4.0_wp, 100.0_wp, real(tl_axis_h - 8, wp), &
                                       Qt_AlignCenter, trim(labels(i)))
             end do
-            call painter%setPen(Qt_gray)
+            call painter%setPen(c_dim)
             call painter%drawLine(real(tl_label_w, wp), real(tl_axis_h, wp) - 0.5_wp, xr, real(tl_axis_h, wp) - 0.5_wp)
             call painter%drawText(4, 4, tl_label_w - 8, tl_axis_h - 8, ior(Qt_AlignLeft, Qt_AlignVCenter), 'TDB')
 
@@ -1038,10 +1108,10 @@ contains
                 y = real(tl_axis_h + (r - 1)*tl_row_h, wp)
                 color = palette(mod(k - 1, size(palette)) + 1)
                 if (s%rows(r)%header) then
-                    call painter%fillRect(0.0_wp, y, real(w, wp), real(tl_row_h, wp), QColor(240, 242, 245))
+                    call painter%fillRect(0.0_wp, y, real(w, wp), real(tl_row_h, wp), c_band)
                     call painter%fillRect(4.0_wp, y + 6.0_wp, 10.0_wp, 10.0_wp, color)
                     call painter%setFont(QFont(pointSize=10.0_c_double, bold=.true.))
-                    call painter%setPen(merge(Qt_black, Qt_darkGray, k == s%current))
+                    call painter%setPen(merge(c_fg, c_dim, k == s%current))
                     call painter%drawText(20.0_wp, y, real(w - 24, wp), real(tl_row_h, wp), &
                                           ior(Qt_AlignLeft, Qt_AlignVCenter), &
                                           s%kernels(k)%name//'   '//short_kind(s%kernels(k)))
@@ -1050,7 +1120,7 @@ contains
                 end if
                 associate (kk => s%kernels(k))
                     text = object_label(ctx, kk, kk%segs(first_segment(kk, s%rows(r)%body)))
-                    call painter%setPen(Qt_black)
+                    call painter%setPen(c_fg)
                     call painter%drawText(20.0_wp, y, real(tl_label_w - 26, wp), real(tl_row_h, wp), &
                                           ior(Qt_AlignLeft, Qt_AlignVCenter), text)
                     call painter%setClipRect(real(tl_label_w, wp), y, xr - tl_label_w, real(tl_row_h, wp))
@@ -1065,7 +1135,7 @@ contains
                             call painter%setBrush(QColor(color%r, color%g, color%b, 200))
                             call painter%drawRect(xa, y + 4.0_wp, xb - xa, real(tl_row_h - 8, wp))
                             if (k == s%current .and. i == s%current_seg) then
-                                call painter%setPen(QPen(Qt_black, 2.5_c_double))
+                                call painter%setPen(QPen(c_fg, 2.5_c_double))
                                 call painter%setBrush(QBrush(style=Qt_NoBrush))
                                 call painter%drawRect(xa - 1.0_wp, y + 2.0_wp, xb - xa + 2.0_wp, real(tl_row_h - 4, wp))
                             end if
@@ -1073,7 +1143,7 @@ contains
                     end do
                     call painter%setClipping(.false.)
                 end associate
-                call painter%setPen(QPen(QColor(235, 235, 235), 1.0_c_double))
+                call painter%setPen(QPen(c_grid, 1.0_c_double))
                 call painter%drawLine(0.0_wp, y + tl_row_h - 0.5_wp, real(w, wp), y + tl_row_h - 0.5_wp)
             end do
         end select
@@ -1162,6 +1232,7 @@ contains
                 dt = (event%x() - s%tl_drag_x)/max(1.0_wp, real(w - tl_label_w - 16, wp))*(s%tl_drag_t1 - s%tl_drag_t0)
                 s%tl_t0 = s%tl_drag_t0 - dt
                 s%tl_t1 = s%tl_drag_t1 - dt
+                call clamp_timeline(s)
                 call s%timeline%update()
                 return
             end if
@@ -1224,6 +1295,7 @@ contains
             if (f < 1.0_wp .and. (s%tl_t1 - s%tl_t0)*f < 1.0_wp) return     ! no closer than a second
             s%tl_t0 = tc - (tc - s%tl_t0)*f
             s%tl_t1 = tc + (s%tl_t1 - tc)*f
+            call clamp_timeline(s)
             call s%timeline%update()
         end select
     end subroutine on_timeline_wheel
@@ -1323,15 +1395,16 @@ contains
         type(QPainter), intent(inout) :: painter
         class(*), intent(inout), optional :: data
         integer :: w, h, mode
+        call load_colors()
         select type (s => data)
         type is (app_t)
             w = painter%deviceWidth()
             h = painter%deviceHeight()
             call painter%setRenderHint(QPainter_Antialiasing)
-            call painter%fillRect(0, 0, w, h, Qt_white)
+            call painter%fillRect(0, 0, w, h, c_bg)
             call painter%setFont(QFont(pointSize=10.0_c_double))
             if (size(s%pt) < 2) then
-                call painter%setPen(Qt_darkGray)
+                call painter%setPen(c_dim)
                 call painter%drawText(0, 0, w, h, Qt_AlignCenter, s%plot_msg)
                 return
             end if
@@ -1371,21 +1444,21 @@ contains
         ! grid, value labels
         call nice_ticks(vmin, vmax, max(2, int(y1 - y0)/50), vt, step)
         do i = 1, size(vt)
-            call painter%setPen(QPen(QColor(230, 230, 230), 1.0_c_double))
+            call painter%setPen(QPen(c_grid, 1.0_c_double))
             call painter%drawLine(x0, py(vt(i)), x1, py(vt(i)))
-            call painter%setPen(Qt_darkGray)
+            call painter%setPen(c_dim)
             call painter%drawText(0.0_wp, py(vt(i)) - 8.0_wp, x0 - 8.0_wp, 16.0_wp, ior(Qt_AlignRight, Qt_AlignVCenter), &
                                   tick_label(vt(i), step))
         end do
         ! time labels
         call time_ticks(s%pt(1), s%pt(n), max(2, int(x1 - x0)/110), ticks, labels)
         do i = 1, size(ticks)
-            call painter%setPen(QPen(QColor(230, 230, 230), 1.0_c_double))
+            call painter%setPen(QPen(c_grid, 1.0_c_double))
             call painter%drawLine(px(ticks(i)), y0, px(ticks(i)), y1)
-            call painter%setPen(Qt_darkGray)
+            call painter%setPen(c_dim)
             call painter%drawText(px(ticks(i)) - 60.0_wp, y1 + 4.0_wp, 120.0_wp, 18.0_wp, Qt_AlignHCenter, trim(labels(i)))
         end do
-        call painter%setPen(QPen(Qt_darkGray))
+        call painter%setPen(QPen(c_dim))
         call painter%setBrush(QBrush(style=Qt_NoBrush))
         call painter%drawRect(x0, y0, x1 - x0, y1 - y0)
         call painter%drawText(x0, y1 + 20.0_wp, x1 - x0, 18.0_wp, Qt_AlignHCenter, 'TDB')
@@ -1403,7 +1476,7 @@ contains
         do i = 1, size(names)
             call painter%fillRect(lx, y0 - 18.0_wp, 12.0_wp, 4.0_wp, &
                                   merge(series_colors(min(i, 3)), QColor(40, 100, 210), size(names) > 1))
-            call painter%setPen(Qt_black)
+            call painter%setPen(c_fg)
             call painter%drawText(lx + 16.0_wp, y0 - 12.0_wp, trim(names(i)))
             lx = lx + 30.0_wp + painter%textWidth(trim(names(i)))
         end do
@@ -1460,21 +1533,21 @@ contains
 
         call nice_ticks(ca - half_a, ca + half_a, max(2, int(x1 - x0)/90), ticks, step)
         do i = 1, size(ticks)
-            call painter%setPen(QPen(QColor(232, 232, 232), 1.0_c_double))
+            call painter%setPen(QPen(c_grid, 1.0_c_double))
             call painter%drawLine(mx(ticks(i)), y0, mx(ticks(i)), y1)
-            call painter%setPen(Qt_darkGray)
+            call painter%setPen(c_dim)
             call painter%drawText(mx(ticks(i)) - 50.0_wp, y1 + 4.0_wp, 100.0_wp, 18.0_wp, Qt_AlignHCenter, &
                                   tick_label(ticks(i), step))
         end do
         call nice_ticks(cb - half_b, cb + half_b, max(2, int(y1 - y0)/50), ticks, step)
         do i = 1, size(ticks)
-            call painter%setPen(QPen(QColor(232, 232, 232), 1.0_c_double))
+            call painter%setPen(QPen(c_grid, 1.0_c_double))
             call painter%drawLine(x0, my(ticks(i)), x1, my(ticks(i)))
-            call painter%setPen(Qt_darkGray)
+            call painter%setPen(c_dim)
             call painter%drawText(0.0_wp, my(ticks(i)) - 8.0_wp, x0 - 8.0_wp, 16.0_wp, &
                                   ior(Qt_AlignRight, Qt_AlignVCenter), tick_label(ticks(i), step))
         end do
-        call painter%setPen(QPen(Qt_darkGray))
+        call painter%setPen(QPen(c_dim))
         call painter%setBrush(QBrush(style=Qt_NoBrush))
         call painter%drawRect(x0, y0, x1 - x0, y1 - y0)
         call painter%drawText(x0, y1 + 20.0_wp, x1 - x0, 18.0_wp, Qt_AlignHCenter, axes(ia)//' (km)')
@@ -1493,7 +1566,7 @@ contains
         ! center, start and end
         ox = mx(0.0_wp)
         oy = my(0.0_wp)
-        call painter%setPen(QPen(Qt_black, 1.0_c_double))
+        call painter%setPen(QPen(c_fg, 1.0_c_double))
         call painter%setBrush(QColor(250, 200, 60))
         call painter%drawEllipse(ox - 5.0_wp, oy - 5.0_wp, 10.0_wp, 10.0_wp)
         call painter%drawText(ox + 8.0_wp, oy - 6.0_wp, body_name(ctx, s%kernels(s%plot_k)%segs(s%plot_i)%center))
@@ -1502,7 +1575,7 @@ contains
         call painter%setBrush(QColor(200, 60, 70))
         call painter%drawEllipse(xs(n) - 4.0_wp, ys(n) - 4.0_wp, 8.0_wp, 8.0_wp)
         call painter%setClipping(.false.)
-        call painter%setPen(Qt_darkGray)
+        call painter%setPen(c_dim)
         call painter%drawText(x0 + 8.0_wp, y0 + 16.0_wp, 'start (green) '//time_string(ctx, s%pt(1), s%time_mode))
         call painter%drawText(x0 + 8.0_wp, y0 + 32.0_wp, 'end (red)       '//time_string(ctx, s%pt(n), s%time_mode))
 

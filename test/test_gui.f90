@@ -12,6 +12,11 @@ program test_gui
     type(pepper_instance), target :: writer
     type(QTreeWidgetItem) :: top, child
     type(qt_string) :: files(2)
+    type(QWheelEvent) :: wheel
+    type(QMouseEvent) :: mouse
+    real(wp) :: a, b
+    logical :: handled
+    integer :: i
     integer :: nfail = 0
 
     app = QApplication()
@@ -41,6 +46,32 @@ program test_gui
     call check(s%current == 1 .and. .not. s%filtered, 'kernel row selects the kernel, unfiltered')
     call check(s%segments%topLevelItemCount() == 2, 'all segments of the kernel shown')
 
+    ! the coverage timeline never shows more than the data's extent
+    call s%tabs%setCurrentIndex(tab_coverage)
+    call QApplication_processEvents()
+    a = s%tl_t0                                ! the fitted view: the full extent
+    b = s%tl_t1
+    call check(b > a, 'timeline fitted to the data')
+    call wheel_at(600.0_wp, -1200)             ! zoom out ten notches
+    call check(s%tl_t0 == a .and. s%tl_t1 == b, 'zooming out stops at the data''s extent')
+    call wheel_at(600.0_wp, 480)               ! zoom in
+    call check(s%tl_t0 > a .and. s%tl_t1 < b, 'zooming in narrows the view')
+    ! drag far to the right (pans toward earlier times), on a header row (no bar there)
+    mouse = QMouseEvent(QEvent_MouseButtonPress, 600.0_wp, 35.0_wp, Qt_LeftButton, buttons=Qt_LeftButton)
+    handled = QCoreApplication_sendEvent(s%timeline, mouse)
+    call mouse%delete()
+    mouse = QMouseEvent(QEvent_MouseMove, 20000.0_wp, 35.0_wp, Qt_NoButton, buttons=Qt_LeftButton)
+    handled = QCoreApplication_sendEvent(s%timeline, mouse)
+    call mouse%delete()
+    mouse = QMouseEvent(QEvent_MouseButtonRelease, 20000.0_wp, 35.0_wp, Qt_LeftButton, buttons=Qt_NoButton)
+    handled = QCoreApplication_sendEvent(s%timeline, mouse)
+    call mouse%delete()
+    call check(s%tl_t0 == a .and. s%tl_t1 < b, 'panning stops at the start of the data')
+    do i = 1, 5
+        call wheel_at(900.0_wp, -1200)
+    end do
+    call check(s%tl_t0 == a .and. abs(s%tl_t1 - b) <= 1.0e-9_wp*(b - a), 'zooming out again ends at the full extent')
+
     if (nfail > 0) then
         write (*, '(I0,A)') nfail, ' check(s) failed'
         error stop 1
@@ -48,6 +79,16 @@ program test_gui
     write (*, '(A)') 'all checks passed'
 
 contains
+
+    !> Turn the mouse wheel over the timeline at x (`delta`: 120 per notch, > 0 zooms in).
+    subroutine wheel_at(x, delta)
+        real(wp), intent(in) :: x
+        integer, intent(in) :: delta
+        logical :: handled
+        wheel = QWheelEvent(x, 100.0_wp, 0, delta)
+        handled = QCoreApplication_sendEvent(s%timeline, wheel)
+        call wheel%delete()
+    end subroutine wheel_at
 
     subroutine check(cond, what)
         logical, intent(in) :: cond
